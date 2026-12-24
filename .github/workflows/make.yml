@@ -1,0 +1,50 @@
+name: Record the voices
+on:
+  push: {branches: [main], paths: ['.github/workflows/make.yml','maker/**']}
+  workflow_dispatch:
+permissions: {contents: write}
+concurrency: make
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs: {m: '${{ steps.p.outputs.m }}'}
+    steps:
+      - uses: actions/checkout@v4
+      - id: p
+        working-directory: maker
+        run: python3 plan.py | tee -a "$GITHUB_OUTPUT"
+  record:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.plan.outputs.m) }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {sparse-checkout: "maker/lang\nmaker/*.py\nmaker/one.sh\nmaker/req.txt", sparse-checkout-cone-mode: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - run: sudo apt-get update -q && sudo apt-get install -yq ffmpeg espeak-ng
+      - run: pip install -q -r maker/req.txt
+      - working-directory: maker
+        run: bash one.sh ${{ matrix.l }} "${{ matrix.r }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: 'v-${{ matrix.l }}-${{ strategy.job-index }}', path: 'maker/out/**', if-no-files-found: ignore}
+  join:
+    needs: record
+    if: always() && needs.plan.result != 'failure'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {path: maker/new, pattern: 'v-*'}
+      - run: |
+          cd maker; mkdir -p got; cp -r out got/old; i=0
+          for d in new/*/; do i=$((i+1)); mkdir -p got/n$i; cp -r $d/* got/n$i/; done
+          python3 join.py
+          cd ..; for l in km lo my; do [ -d maker/pub/$l ] && mkdir -p $l && cp maker/pub/$l/* $l/; done; ls -d km lo my || true
+          git config user.name "voices"; git config user.email "voices@users.noreply.github.com"
+          git add km lo my index.html 2>/dev/null || git add -A -- ':!maker'
+          git commit -qm "Add the finished voices" && git push -q

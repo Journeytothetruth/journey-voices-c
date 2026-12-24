@@ -1,0 +1,7 @@
+numpy
+scipy
+onnxruntime
+piper-tts[zh]==1.9.2
+sherpa-onnx==2.0.4
+kokoro-onnx==0.6.1
+misaki[ja]==0.7.4
